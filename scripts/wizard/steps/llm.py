@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from wizard.providers import LLM_PROVIDERS, LLMProvider, with_thinking_support
+from wizard.providers import LLM_PROVIDERS, LLMProvider, with_thinking_support, with_vision_support
 from wizard.ui import (
     ask_choice,
     ask_secret,
@@ -51,6 +51,9 @@ def run_llm_step(step_label: str = "Step 1/3") -> LLMStepResult:
         base_url = ask_text(provider.base_url_prompt, default=base_url or "", required=True)
     if provider.model_prompt:
         model_name = ask_text(provider.model_prompt, default=model_name)
+
+    if provider.ask_vision_support:
+        provider = with_vision_support(provider, ask_yes_no(f"Does '{model_name}' accept image input?", default=False))
 
     if provider.ask_thinking_support:
         print_header(f"{step_label} · Model capabilities")
