@@ -750,18 +750,28 @@ models:
   #   supports_vision: false  # M2.7 is text-only; M3 supports vision
   #   supports_thinking: true
 
-  # Example: OpenRouter (OpenAI-compatible)
-  # OpenRouter models use the same ChatOpenAI + base_url pattern as other OpenAI-compatible gateways.
-  # - name: openrouter-gemini-2.5-flash
-  #   display_name: Gemini 2.5 Flash (OpenRouter)
-  #   use: langchain_openai:ChatOpenAI
-  #   model: google/gemini-2.5-flash-preview
-  #   api_key: $OPENAI_API_KEY
+  # Example: OpenRouter
+  # The adapter keeps OpenRouter's reasoning across tool calls. Browse model IDs at
+  # https://openrouter.ai/models, or import them in Settings > Models.
+  # - name: openrouter-claude-sonnet-5.5
+  #   display_name: Claude Sonnet 5.5 (OpenRouter)
+  #   use: deerflow.models.patched_openrouter:PatchedChatOpenRouter
+  #   model: anthropic/claude-sonnet-5.5
+  #   api_key: $OPENROUTER_API_KEY
   #   base_url: https://openrouter.ai/api/v1
   #   request_timeout: 600.0
   #   max_retries: 2
   #   max_tokens: 8192
-  #   temperature: 0.7
+  #   supports_vision: true
+  #   supports_thinking: true
+  #   when_thinking_enabled:
+  #     extra_body:
+  #       reasoning:
+  #         enabled: true
+  #   when_thinking_disabled:  # omit for models whose thinking is mandatory
+  #     extra_body:
+  #       reasoning:
+  #         enabled: false
 
   # Example: Atlas Cloud (OpenAI-compatible)
   # Atlas Cloud exposes a single OpenAI-compatible endpoint in front of many open
