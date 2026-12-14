@@ -69,6 +69,8 @@ transport, so they check the payload that DeerFlow sends.
   an HTTPX async stream, not an executor-backed sync request. Load TLS trust
   off-loop, keep retry sleeps cancellable, and drain the client close across
   repeated cancellation.
+- **Only the final OpenRouter chunk carries `reasoning_details`.** LangChain's
+  chunk merge corrupts them. Replay them only to the model that made them.
 - **MindIE requests `stream=False` and simulates streaming**, and its XML tool
   calls and numeric arguments are parsed in the adapter.
 - **Claude prompt caching copies before it marks.** The request payload shares

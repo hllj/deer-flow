@@ -40,6 +40,7 @@ def store(tmp_path, monkeypatch):
         ("zai", "https://api.z.ai/api/paas/v4", "deerflow.models.patched_deepseek:PatchedChatDeepSeek"),
         ("minimax", "https://api.minimax.io/v1", "deerflow.models.patched_minimax:PatchedChatMiniMax"),
         ("stepfun", "https://api.stepfun.com/v1", "deerflow.models.patched_stepfun:PatchedChatStepFun"),
+        ("openrouter", "https://openrouter.ai/api/v1", "deerflow.models.patched_openrouter:PatchedChatOpenRouter"),
     ],
 )
 def test_preset_routing_and_conservative_unknown_capabilities(provider, endpoint, adapter):
@@ -282,7 +283,8 @@ async def test_probe_and_chat_share_real_sdk_protocol_and_auth(store, wire, prov
         else:
             assert probe_body["tool_choice"] == "auto"
         token_field = "max_completion_tokens" if provider == "openai" else "max_tokens"
-        assert probe_body[token_field] == 32
+        # OpenRouter gets more room: a model may still spend tokens before the tool call.
+        assert probe_body[token_field] == (2048 if provider == "openrouter" else 32)
         assert chat_body[token_field] == 64
 
 
@@ -519,3 +521,79 @@ def test_reasoning_contract_override_is_preserved_and_validated(store):
     assert runtime.when_thinking_enabled is None
     assert runtime.when_thinking_disabled == {"extra_body": {"thinking": {"type": "disabled"}}}
     assert store.list()[0].reasoning.thinking == "unsupported"
+
+
+def _openrouter_reply(request: httpx.Request, body: dict) -> httpx.Response:
+    base = {"id": "gen-test", "created": 1, "model": body["model"]}
+    if not body.get("stream"):
+        message = {"role": "assistant", "content": "ok"}
+        return httpx.Response(200, request=request, json={**base, "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]})
+    delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "call-1", "type": "function", "function": {"name": "connection_check", "arguments": "{}"}}]}
+    events = [{**base, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": "tool_calls"}]}]
+    content = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+    return httpx.Response(200, request=request, headers={"content-type": "text/event-stream"}, content=content)
+
+
+@pytest.fixture
+def openrouter_wire(monkeypatch):
+    bodies: list[dict] = []
+
+    def send(client, request, **kwargs):
+        bodies.append(json.loads(request.content))
+        return _openrouter_reply(request, bodies[-1])
+
+    async def asend(client, request, **kwargs):
+        return send(client, request, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    monkeypatch.setattr(httpx.AsyncClient, "send", asend)
+    return bodies
+
+
+def _openrouter_profile(thinking: str, effort: bool) -> ManagedModel:
+    reasoning = {"thinking": thinking, "dialect": "none", "history": "preserve", "effort": {"values": ["low", "high"], "default": "high"} if effort else None}
+    return ManagedModel(name="or", provider="openrouter", model="vendor/model", api_key="test-key", reasoning=reasoning)
+
+
+@pytest.mark.parametrize(
+    "thinking,effort,enabled,expected",
+    [
+        ("required", True, True, {"effort": "high"}),
+        ("required", True, False, {"effort": "high"}),
+        ("optional", True, True, {"effort": "high"}),
+        ("optional", True, False, {"effort": "none"}),
+        ("optional", False, True, {"enabled": True}),
+        ("optional", False, False, {"enabled": False}),
+        ("unsupported", False, True, None),
+    ],
+)
+def test_openrouter_thinking_wire(openrouter_wire, thinking, effort, enabled, expected):
+    config = _openrouter_profile(thinking, effort).runtime_config()
+    app_config = AppConfig.model_validate({"models": [config], "sandbox": {"use": "deerflow.sandbox.local:LocalSandboxProvider"}})
+
+    create_chat_model(name="or", app_config=app_config, thinking_enabled=enabled, attach_tracing=False, streaming=False).invoke("hi")
+
+    assert openrouter_wire[-1].get("reasoning") == expected
+    assert "reasoning_effort" not in openrouter_wire[-1]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_probe_is_bounded_and_hides_reasoning(openrouter_wire):
+    body = router.SaveModelRequest(config=_openrouter_profile("optional", True))
+
+    result = await router.test_model(_ADMIN, body)
+
+    assert result == {"ok": True, "message": "success"}
+    sent = openrouter_wire[-1]
+    assert sent["tool_choice"] == "auto"
+    assert sent["max_tokens"] == 2048
+    assert sent["reasoning"] == {"effort": "none", "exclude": True}
+
+
+@pytest.mark.asyncio
+async def test_openrouter_probe_uses_the_lowest_effort_for_required_thinking(openrouter_wire):
+    body = router.SaveModelRequest(config=_openrouter_profile("required", True))
+
+    assert await router.test_model(_ADMIN, body) == {"ok": True, "message": "success"}
+
+    assert openrouter_wire[-1]["reasoning"] == {"effort": "low", "exclude": True}

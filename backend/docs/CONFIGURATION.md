@@ -244,7 +244,7 @@ models:
     output_version: responses/v1
 ```
 
-For OpenAI-compatible gateways (for example Novita or OpenRouter), keep using `langchain_openai:ChatOpenAI` and set `base_url`:
+For OpenAI-compatible gateways (for example Novita), keep using `langchain_openai:ChatOpenAI` and set `base_url`:
 
 > **Note:** for `langchain_openai:ChatOpenAI` the endpoint override key is `base_url` (not `api_base`). If you write `api_base` it is automatically normalized to `base_url`, and unrecognized keys are logged with a warning at model-build time. Some other model classes (e.g. `PatchedChatDeepSeek`) do use `api_base` — match the key to the class you configured.
 
@@ -301,13 +301,6 @@ models:
     max_tokens: 4096
     temperature: 1.0  # MiniMax requires temperature in (0.0, 1.0]
     supports_vision: false  # M2.7 is text-only; M3 supports vision
-  - name: openrouter-gemini-2.5-flash
-    display_name: Gemini 2.5 Flash (OpenRouter)
-    use: langchain_openai:ChatOpenAI
-    model: google/gemini-2.5-flash-preview
-    api_key: $OPENAI_API_KEY
-    base_url: https://openrouter.ai/api/v1
-
   - name: nvidia-nemotron-3.5-super-vl
     display_name: Nemotron 3.5 Super VL 120B (NVIDIA NIM)
     use: langchain_openai:ChatOpenAI
@@ -317,7 +310,14 @@ models:
     supports_vision: true
 ```
 
-If your OpenRouter key lives in a different environment variable name, point `api_key` at that variable explicitly (for example `api_key: $OPENROUTER_API_KEY`).
+**OpenRouter**:
+Use `deerflow.models.patched_openrouter:PatchedChatOpenRouter`. It sends thinking
+settings in OpenRouter's `reasoning` object and returns the model's reasoning
+with later tool results, which `ChatOpenAI` drops. In Settings > Models, choose
+the OpenRouter provider and import from the catalog: vision, context window and
+thinking levels are read from OpenRouter at import time. A model added by typing
+its ID is not looked up, so set those fields yourself. See `config.example.yaml`
+for the YAML form.
 
 **Thinking Models**:
 Some models support "thinking" mode for complex reasoning:

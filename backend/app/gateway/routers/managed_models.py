@@ -15,6 +15,7 @@ from app.gateway.persistent_writes import run_drained_write
 from deerflow.config.app_config import AppConfig, get_app_config
 from deerflow.config.managed_model_providers import PROVIDERS
 from deerflow.config.managed_models import ManagedModel, ManagedModelInputError, ManagedModelStore, retained_api_key
+from deerflow.config.openrouter_capabilities import openrouter_capabilities
 from deerflow.models.factory import create_chat_model
 from deerflow.models.reasoning import resolve_reasoning_contract
 
@@ -139,14 +140,23 @@ def _build_probe(body: SaveModelRequest):
     required = contract.thinking_required
     # For an unrecognized model on a third-party preset, tool_choice forcing
     # is not a verified capability. Use auto instead of inventing a contract.
-    force_tool = not required and (body.config.provider in {"openai-compatible", "openai", "anthropic"} or config.when_thinking_disabled is not None)
+    openrouter = body.config.provider == "openrouter"
+    # Some OpenRouter models accept tools but not a forced tool_choice.
+    force_tool = not required and not openrouter and (body.config.provider in {"openai-compatible", "openai", "anthropic"} or config.when_thinking_disabled is not None)
+    overrides = {"timeout": 15, "max_retries": 0, "max_tokens": 2048 if required or openrouter else 32}
+    if openrouter:
+        # Reasoning deltas would exhaust the probe's bounds before the tool call.
+        overrides["extra_body"] = {"reasoning": {"exclude": True}}
     app_config = AppConfig.model_validate({"models": [config], "sandbox": {"use": "deerflow.sandbox.local:LocalSandboxProvider"}})
+    # Required thinking spends the probe's token budget before the tool call.
+    effort = contract.effort if openrouter and required else None
     model = create_chat_model(
         name=config.name,
+        reasoning_effort=effort.values[0] if effort else None,
         app_config=app_config,
         thinking_enabled=False,
         attach_tracing=False,
-        model_overrides={"timeout": 15, "max_retries": 0, "max_tokens": 2048 if required else 32},
+        model_overrides=overrides,
     )
     return model.bind_tools(
         [{"type": "function", "function": {"name": "connection_check", "description": "Check the connection", "parameters": {"type": "object", "properties": {}}}}], tool_choice="connection_check" if force_tool else "auto"
@@ -261,19 +271,33 @@ def _save_import(profile: ManagedModel, connection: ModelConnection):
         raise HTTPException(409, "Connection changed; reload before importing") from None
 
 
+async def _with_openrouter_capabilities(profile: ManagedModel) -> ManagedModel:
+    """Read what OpenRouter publishes, so an import never saves a blind profile."""
+    from app.gateway.model_discovery import fetch_catalog_entry
+
+    entry = await fetch_catalog_entry(profile, profile.model)
+    return profile.model_copy(update=openrouter_capabilities(entry))
+
+
 @router.post("/import")
 async def import_model(request: Request, body: ImportModelRequest):
     """One bounded, retry-safe item. The UI sequences items and reports partial success."""
+    from app.gateway.model_discovery import DiscoveryError
+
     await require_admin_user(request, detail=_ADMIN)
     try:
         profile = await asyncio.to_thread(_connection_profile, body.connection, body.model)
         existing = await asyncio.to_thread(_existing_import, profile)
         if existing:
             return {"status": "existing", "model": existing.public()}
+        if profile.provider == "openrouter":
+            profile = await _with_openrouter_capabilities(profile)
         probe = await test_model(request, SaveModelRequest(config=profile))
         if not probe["ok"]:
             return {"status": "failed", "message": probe["message"]}
         saved = await run_drained_write("Import managed model", _save_import, (HTTPException,), profile, body.connection)
         return {"status": "saved", "model": saved}
+    except DiscoveryError as exc:
+        raise HTTPException(502, {"code": exc.code, "message": "Could not retrieve the model catalog"}) from None
     except (OSError, ValueError):
         raise HTTPException(503, "Managed model storage is unavailable") from None

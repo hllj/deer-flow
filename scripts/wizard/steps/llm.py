@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from wizard.providers import LLM_PROVIDERS, LLMProvider, with_thinking_support
+from wizard.providers import LLM_PROVIDERS, LLMProvider, with_thinking_support, with_vision_support, without_thinking_off_switch
 from wizard.ui import (
     ask_choice,
     ask_secret,
@@ -52,6 +52,9 @@ def run_llm_step(step_label: str = "Step 1/3") -> LLMStepResult:
     if provider.model_prompt:
         model_name = ask_text(provider.model_prompt, default=model_name)
 
+    if provider.ask_vision_support:
+        provider = with_vision_support(provider, ask_yes_no(f"Does '{model_name}' accept image input?", default=False))
+
     if provider.ask_thinking_support:
         print_header(f"{step_label} · Model capabilities")
         supports_thinking = ask_yes_no(
@@ -59,6 +62,10 @@ def run_llm_step(step_label: str = "Step 1/3") -> LLMStepResult:
             default=False,
         )
         provider = with_thinking_support(provider, supports_thinking)
+        # A provider with its own request shape has models whose thinking is
+        # mandatory, and those reject the off switch.
+        if supports_thinking and provider.thinking_config and not ask_yes_no(f"Can thinking be turned off for '{model_name}'?", default=False):
+            provider = without_thinking_off_switch(provider)
         if supports_thinking:
             print_info("Thinking enabled. Adjust the toggle in config.yaml if your gateway uses a different mechanism.")
 

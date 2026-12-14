@@ -32,6 +32,9 @@ class LLMProvider:
     # For generic OpenAI-compatible gateways the wizard cannot infer whether the
     # user-supplied model supports thinking/reasoning, so prompt for it explicitly.
     ask_thinking_support: bool = False
+    # Request shape for gateways that do not use OPENAI_COMPAT_THINKING_CONFIG.
+    thinking_config: dict | None = None
+    ask_vision_support: bool = False
     # Optional host environment variables forwarded into sandbox.environment so
     # multimodal skills (e.g. Seedream image & Seedance video) work with one key.
     sandbox_env_vars: tuple[str, ...] = ()
@@ -105,6 +108,23 @@ ANTHROPIC_THINKING_CONFIG = {
 }
 
 
+OPENROUTER_THINKING_CONFIG = {
+    "supports_thinking": True,
+    "when_thinking_enabled": {"extra_body": {"reasoning": {"enabled": True}}},
+    "when_thinking_disabled": {"extra_body": {"reasoning": {"enabled": False}}},
+}
+
+
+def with_vision_support(provider: LLMProvider, supports_vision: bool) -> LLMProvider:
+    """Return a copy of *provider* recording whether the chosen model reads images."""
+    return replace(provider, extra_config={**provider.extra_config, "supports_vision": supports_vision})
+
+
+def without_thinking_off_switch(provider: LLMProvider) -> LLMProvider:
+    """Return a copy of *provider* that never asks the model to stop thinking."""
+    return replace(provider, extra_config={key: value for key, value in provider.extra_config.items() if key != "when_thinking_disabled"})
+
+
 def with_thinking_support(provider: LLMProvider, supports_thinking: bool) -> LLMProvider:
     """Return a copy of *provider* with thinking-capability flags applied.
 
@@ -115,7 +135,7 @@ def with_thinking_support(provider: LLMProvider, supports_thinking: bool) -> LLM
     capability as unsupported. The shared provider definition is never mutated.
     """
     if supports_thinking:
-        extra_config = {**provider.extra_config, **OPENAI_COMPAT_THINKING_CONFIG}
+        extra_config = {**provider.extra_config, **(provider.thinking_config or OPENAI_COMPAT_THINKING_CONFIG)}
     else:
         extra_config = {**provider.extra_config, "supports_thinking": False}
     return replace(provider, extra_config=extra_config)
@@ -511,9 +531,13 @@ LLM_PROVIDERS: list[LLMProvider] = [
         name="openrouter",
         display_name="OpenRouter",
         description="OpenAI-compatible gateway with broad model catalog",
-        use="langchain_openai:ChatOpenAI",
-        models=["google/gemini-2.5-flash-preview", "openai/gpt-5-mini", "anthropic/claude-sonnet-4"],
-        default_model="google/gemini-2.5-flash-preview",
+        use="deerflow.models.patched_openrouter:PatchedChatOpenRouter",
+        models=["anthropic/claude-sonnet-5.5", "openai/gpt-6-sol", "google/gemini-4-argon", "anthropic/claude-haiku-5.5"],
+        default_model="anthropic/claude-sonnet-5.5",
+        model_prompt="Model ID (any OpenRouter model, e.g. vendor/model)",
+        ask_thinking_support=True,
+        ask_vision_support=True,
+        thinking_config=OPENROUTER_THINKING_CONFIG,
         env_var="OPENROUTER_API_KEY",
         package="langchain-openai",
         extra_config={
