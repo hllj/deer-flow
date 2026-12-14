@@ -115,6 +115,21 @@ async def test_stream_reassembles_reasoning(wire, use_async):
     assert [call["id"] for call in message.tool_calls] == ["call-1"]
 
 
+def test_entries_without_an_index_keep_their_block_boundaries(wire):
+    def entry(**kwargs):
+        return {"type": "reasoning.text", **kwargs}
+
+    deltas = [[entry(text="Fir")], [entry(text="st")], [entry(signature="S1")], [entry(text="Second")], [entry(signature="S2")]]
+    base = {"id": "gen-test", "object": "chat.completion.chunk", "created": 1, "model": MODEL}
+    wire.events = [{**base, "choices": [{"index": 0, "delta": {"reasoning_details": details}, "finish_reason": None}]} for details in deltas]
+    message = None
+
+    for chunk in build().stream("hi"):
+        message = chunk if message is None else message + chunk
+
+    assert message.additional_kwargs["reasoning_details"] == [entry(text="First", signature="S1"), entry(text="Second", signature="S2")]
+
+
 def test_non_streaming_reply_captures_reasoning(wire):
     message = build().invoke("hi")
 

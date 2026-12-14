@@ -588,3 +588,12 @@ async def test_openrouter_probe_is_bounded_and_hides_reasoning(openrouter_wire):
     assert sent["tool_choice"] == "auto"
     assert sent["max_tokens"] == 2048
     assert sent["reasoning"] == {"effort": "none", "exclude": True}
+
+
+@pytest.mark.asyncio
+async def test_openrouter_probe_uses_the_lowest_effort_for_required_thinking(openrouter_wire):
+    body = router.SaveModelRequest(config=_openrouter_profile("required", True))
+
+    assert await router.test_model(_ADMIN, body) == {"ok": True, "message": "success"}
+
+    assert openrouter_wire[-1]["reasoning"] == {"effort": "low", "exclude": True}

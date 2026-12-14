@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from langchain_core.messages import HumanMessage
 from wizard import ui as wizard_ui
 from wizard.providers import LLM_PROVIDERS, SEARCH_PROVIDERS, WEB_FETCH_PROVIDERS, LLMProvider, with_thinking_support
 from wizard.steps import channels as channels_step
@@ -21,6 +22,9 @@ from wizard.writer import (
     write_config_yaml,
     write_env_file,
 )
+
+from deerflow.config.app_config import AppConfig
+from deerflow.models.factory import create_chat_model
 
 
 class TestProviders:
@@ -1192,3 +1196,28 @@ class TestOpenRouter:
         assert result.provider.extra_config_for(result.model_name)["supports_vision"] is vision
         assert ("Does 'vendor/brand-new' accept image input?", False) in asked
         assert "supports_vision" not in self._provider().extra_config
+
+    @pytest.mark.parametrize("can_turn_off", [True, False])
+    def test_openrouter_off_switch_only_for_models_that_allow_it(self, monkeypatch, can_turn_off):
+        choices = iter([LLM_PROVIDERS.index(self._provider()), 0])
+
+        def ask_yes_no(prompt, default=True):
+            if "turned off" in prompt:
+                assert default is False
+                return can_turn_off
+            return "thinking/reasoning" in prompt
+
+        for name in ("print_header", "print_info", "print_success"):
+            monkeypatch.setattr(llm_step, name, lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(llm_step, "ask_choice", lambda *_args, **_kwargs: next(choices))
+        monkeypatch.setattr(llm_step, "ask_text", lambda _prompt, default="", **_kwargs: default)
+        monkeypatch.setattr(llm_step, "ask_yes_no", ask_yes_no)
+        monkeypatch.setattr(llm_step, "ask_secret", lambda _prompt: "key")
+
+        result = llm_step.run_llm_step()
+
+        config = {"name": "or", "use": result.provider.use, "model": result.model_name, "api_key": "test-key", **result.provider.extra_config_for(result.model_name)}
+        app_config = AppConfig.model_validate({"models": [config], "sandbox": {"use": "test"}})
+        model = create_chat_model(name="or", app_config=app_config, thinking_enabled=False, attach_tracing=False)
+        sent = (model._get_request_payload([HumanMessage(content="hi")]).get("extra_body") or {}).get("reasoning")
+        assert sent == ({"enabled": False} if can_turn_off else None)

@@ -35,11 +35,23 @@ def _field(value: Any, name: str) -> Any:
     return found
 
 
+def _block_key(merged: dict, entry: Mapping) -> tuple:
+    index, kind = entry.get("index"), entry.get("type")
+    if index is not None:
+        return (index, kind)
+    # ``index`` is optional. Without it only adjacent text fragments belong
+    # together, and a signature closes their block.
+    last = next(reversed(merged), None)
+    if last is not None and last[:2] == (None, kind) and kind in ("reasoning.text", "reasoning.summary") and not merged[last].get("signature"):
+        return last
+    return (None, kind, len(merged))
+
+
 def _accumulate(merged: dict[tuple[Any, Any], dict], entries: list) -> None:
     for entry in entries:
         if not isinstance(entry, Mapping):
             continue
-        target = merged.setdefault((entry.get("index"), entry.get("type")), {})
+        target = merged.setdefault(_block_key(merged, entry), {})
         for key, value in entry.items():
             if value is None:
                 target.setdefault(key, None)

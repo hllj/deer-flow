@@ -148,8 +148,11 @@ def _build_probe(body: SaveModelRequest):
         # Reasoning deltas would exhaust the probe's bounds before the tool call.
         overrides["extra_body"] = {"reasoning": {"exclude": True}}
     app_config = AppConfig.model_validate({"models": [config], "sandbox": {"use": "deerflow.sandbox.local:LocalSandboxProvider"}})
+    # Required thinking spends the probe's token budget before the tool call.
+    effort = contract.effort if openrouter and required else None
     model = create_chat_model(
         name=config.name,
+        reasoning_effort=effort.values[0] if effort else None,
         app_config=app_config,
         thinking_enabled=False,
         attach_tracing=False,

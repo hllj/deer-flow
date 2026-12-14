@@ -120,6 +120,11 @@ def with_vision_support(provider: LLMProvider, supports_vision: bool) -> LLMProv
     return replace(provider, extra_config={**provider.extra_config, "supports_vision": supports_vision})
 
 
+def without_thinking_off_switch(provider: LLMProvider) -> LLMProvider:
+    """Return a copy of *provider* that never asks the model to stop thinking."""
+    return replace(provider, extra_config={key: value for key, value in provider.extra_config.items() if key != "when_thinking_disabled"})
+
+
 def with_thinking_support(provider: LLMProvider, supports_thinking: bool) -> LLMProvider:
     """Return a copy of *provider* with thinking-capability flags applied.
 

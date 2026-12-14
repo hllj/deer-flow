@@ -768,10 +768,11 @@ models:
   #     extra_body:
   #       reasoning:
   #         enabled: true
-  #   when_thinking_disabled:  # omit for models whose thinking is mandatory
-  #     extra_body:
-  #       reasoning:
-  #         enabled: false
+  #   # Only for models whose thinking can be turned off (mandatory ones reject it):
+  #   # when_thinking_disabled:
+  #   #   extra_body:
+  #   #     reasoning:
+  #   #       enabled: false
 
   # Example: Atlas Cloud (OpenAI-compatible)
   # Atlas Cloud exposes a single OpenAI-compatible endpoint in front of many open
