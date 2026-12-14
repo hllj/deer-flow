@@ -14,6 +14,7 @@ _ANTHROPIC = "deerflow.models.claude_provider:ClaudeChatModel"
 _DEEPSEEK = "deerflow.models.patched_deepseek:PatchedChatDeepSeek"
 _MINIMAX = "deerflow.models.patched_minimax:PatchedChatMiniMax"
 _STEPFUN = "deerflow.models.patched_stepfun:PatchedChatStepFun"
+_OPENROUTER = "deerflow.models.patched_openrouter:PatchedChatOpenRouter"
 MOONSHOT_K31_MODELS = frozenset({"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"})
 OPENAI_GPT6_MODELS = frozenset({"gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna"})
 
@@ -38,6 +39,7 @@ class ManagedModelProvider:
 PROVIDERS = (
     ManagedModelProvider("openai", "OpenAI", "https://api.openai.com/v1"),
     ManagedModelProvider("anthropic", "Anthropic", "https://api.anthropic.com", _ANTHROPIC, "anthropic-messages", defaults={"max_tokens": 4096, "retry_max_attempts": 1, "allow_cli_credentials": False}, authentication="x-api-key"),
+    ManagedModelProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", _OPENROUTER),
     ManagedModelProvider("deepseek", "DeepSeek", "https://api.deepseek.com", _DEEPSEEK, endpoint_parameter="api_base"),
     ManagedModelProvider("qwen-cn", "Alibaba Cloud Bailian / Qwen (China)", "https://dashscope.aliyuncs.com/compatible-mode/v1", _DEEPSEEK, endpoint_parameter="api_base"),
     ManagedModelProvider("doubao", "Volcengine / Doubao (Beijing, API)", "https://ark.cn-beijing.volces.com/api/v3", _DEEPSEEK, endpoint_parameter="api_base"),

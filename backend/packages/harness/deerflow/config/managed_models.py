@@ -137,6 +137,12 @@ class ManagedModel(BaseModel):
                 # on a runtime copy; ChatOpenAI serializes this as reasoning.effort.
                 reasoning = reasoning.model_copy(update={"effort": effort.model_copy(update={"path": "reasoning_effort"})})
             settings["reasoning"] = reasoning
+            if self.provider == "openrouter" and reasoning.thinking != "unsupported":
+                # OpenRouter's switch depends on the stored contract, not the model ID.
+                settings["when_thinking_enabled"] = {"extra_body": {"reasoning": {"enabled": True}}}
+                if reasoning.thinking == "optional":
+                    off = {"effort": "none"} if reasoning.effort else {"enabled": False}
+                    settings["when_thinking_disabled"] = {"extra_body": {"reasoning": off}}
         if self.supports_vision is not None:
             settings["supports_vision"] = self.supports_vision
         if self.max_tokens is not None:

@@ -139,14 +139,20 @@ def _build_probe(body: SaveModelRequest):
     required = contract.thinking_required
     # For an unrecognized model on a third-party preset, tool_choice forcing
     # is not a verified capability. Use auto instead of inventing a contract.
-    force_tool = not required and (body.config.provider in {"openai-compatible", "openai", "anthropic"} or config.when_thinking_disabled is not None)
+    openrouter = body.config.provider == "openrouter"
+    # Some OpenRouter models accept tools but not a forced tool_choice.
+    force_tool = not required and not openrouter and (body.config.provider in {"openai-compatible", "openai", "anthropic"} or config.when_thinking_disabled is not None)
+    overrides = {"timeout": 15, "max_retries": 0, "max_tokens": 2048 if required or openrouter else 32}
+    if openrouter:
+        # Reasoning deltas would exhaust the probe's bounds before the tool call.
+        overrides["extra_body"] = {"reasoning": {"exclude": True}}
     app_config = AppConfig.model_validate({"models": [config], "sandbox": {"use": "deerflow.sandbox.local:LocalSandboxProvider"}})
     model = create_chat_model(
         name=config.name,
         app_config=app_config,
         thinking_enabled=False,
         attach_tracing=False,
-        model_overrides={"timeout": 15, "max_retries": 0, "max_tokens": 2048 if required else 32},
+        model_overrides=overrides,
     )
     return model.bind_tools(
         [{"type": "function", "function": {"name": "connection_check", "description": "Check the connection", "parameters": {"type": "object", "properties": {}}}}], tool_choice="connection_check" if force_tool else "auto"
