@@ -15,7 +15,7 @@ These tests pin three things the extraction must not silently give back:
 2. that both providers actually call the owner (binding identity, plus the
    streaming path exercised end to end), and the private helpers are gone;
 3. a source census over ``models/``: no module may restate either function body,
-   and exactly the two migrated providers import the owner.
+   and only the known adapters import the owner.
 
 Providers whose reasoning handling genuinely differs are out of scope and stay
 local: ``patched_minimax`` merges streamed deltas, ``patched_deepseek`` and
@@ -151,6 +151,7 @@ def test_the_census_compares_shapes_not_names() -> None:
     assert _body_hash(minimax) not in _owner_hashes(), "the census would be claiming a fold that never happened"
 
 
-def test_exactly_the_migrated_providers_import_the_owner() -> None:
+def test_exactly_the_known_providers_import_the_owner() -> None:
     importers = {path.name for path in sorted(MODELS_ROOT.glob("*.py")) if path.name != "reasoning_capture.py" and "from deerflow.models.reasoning_capture import" in path.read_text(encoding="utf-8")}
-    assert importers == {"patched_mimo.py", "patched_stepfun.py"}
+    # OpenRouter is a later consumer of the owner, not one of the two extractions.
+    assert importers == {"patched_mimo.py", "patched_openrouter.py", "patched_stepfun.py"}
