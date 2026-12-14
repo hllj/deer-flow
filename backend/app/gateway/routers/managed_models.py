@@ -15,6 +15,7 @@ from app.gateway.persistent_writes import run_drained_write
 from deerflow.config.app_config import AppConfig, get_app_config
 from deerflow.config.managed_model_providers import PROVIDERS
 from deerflow.config.managed_models import ManagedModel, ManagedModelInputError, ManagedModelStore, retained_api_key
+from deerflow.config.openrouter_capabilities import openrouter_capabilities
 from deerflow.models.factory import create_chat_model
 from deerflow.models.reasoning import resolve_reasoning_contract
 
@@ -267,19 +268,33 @@ def _save_import(profile: ManagedModel, connection: ModelConnection):
         raise HTTPException(409, "Connection changed; reload before importing") from None
 
 
+async def _with_openrouter_capabilities(profile: ManagedModel) -> ManagedModel:
+    """Read what OpenRouter publishes, so an import never saves a blind profile."""
+    from app.gateway.model_discovery import fetch_catalog_entry
+
+    entry = await fetch_catalog_entry(profile, profile.model)
+    return profile.model_copy(update=openrouter_capabilities(entry))
+
+
 @router.post("/import")
 async def import_model(request: Request, body: ImportModelRequest):
     """One bounded, retry-safe item. The UI sequences items and reports partial success."""
+    from app.gateway.model_discovery import DiscoveryError
+
     await require_admin_user(request, detail=_ADMIN)
     try:
         profile = await asyncio.to_thread(_connection_profile, body.connection, body.model)
         existing = await asyncio.to_thread(_existing_import, profile)
         if existing:
             return {"status": "existing", "model": existing.public()}
+        if profile.provider == "openrouter":
+            profile = await _with_openrouter_capabilities(profile)
         probe = await test_model(request, SaveModelRequest(config=profile))
         if not probe["ok"]:
             return {"status": "failed", "message": probe["message"]}
         saved = await run_drained_write("Import managed model", _save_import, (HTTPException,), profile, body.connection)
         return {"status": "saved", "model": saved}
+    except DiscoveryError as exc:
+        raise HTTPException(502, {"code": exc.code, "message": "Could not retrieve the model catalog"}) from None
     except (OSError, ValueError):
         raise HTTPException(503, "Managed model storage is unavailable") from None

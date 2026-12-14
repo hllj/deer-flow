@@ -19,6 +19,19 @@ class DiscoveryError(ValueError):
 
 
 async def fetch_model_catalog(profile: ManagedModel) -> tuple[list[str], bool]:
+    entries, truncated = await _fetch_catalog(profile)
+    return sorted(entries), truncated
+
+
+async def fetch_catalog_entry(profile: ManagedModel, model_id: str) -> dict:
+    """The provider's own record for one model, from the same bounded catalog read."""
+    entries, _ = await _fetch_catalog(profile)
+    if model_id not in entries:
+        raise DiscoveryError("discovery_failed")
+    return entries[model_id]
+
+
+async def _fetch_catalog(profile: ManagedModel) -> tuple[dict[str, dict], bool]:
     provider = get_managed_model_provider(profile.provider)
     endpoint = provider.endpoint or profile.base_url
     key = profile.api_key.get_secret_value() if profile.api_key else None
@@ -31,7 +44,7 @@ async def fetch_model_catalog(profile: ManagedModel) -> tuple[list[str], bool]:
         headers["Authorization"] = f"Bearer {key}"
     # HTTPX constructs TLS trust synchronously; keep that work off the event loop.
     client = await asyncio.to_thread(httpx.AsyncClient, timeout=15, follow_redirects=False)
-    names: set[str] = set()
+    entries: dict[str, dict] = {}
     cursor = None
     size = 0
     try:
@@ -62,16 +75,16 @@ async def fetch_model_catalog(profile: ManagedModel) -> tuple[list[str], bool]:
                     name = item.get("id") if isinstance(item, dict) else None
                     if not isinstance(name, str) or not name or len(name) > 200 or name != name.strip() or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in name):
                         continue
-                    names.add(name)
-                    if len(names) >= MAX_MODELS:
-                        return sorted(names), True
+                    entries[name] = item
+                    if len(entries) >= MAX_MODELS:
+                        return entries, True
                 if not native or not data.get("has_more"):
-                    return sorted(names), bool(data.get("has_more"))
+                    return entries, bool(data.get("has_more"))
                 next_cursor = data.get("last_id")
                 if not isinstance(next_cursor, str) or not next_cursor or next_cursor == cursor or len(next_cursor) > 200:
                     raise DiscoveryError("discovery_failed")
                 cursor = next_cursor
-            return sorted(names), True
+            return entries, True
     except DiscoveryError:
         raise
     except Exception:
